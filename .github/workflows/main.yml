@@ -1,45 +1,37 @@
-name: deploy 
+name: deploy
 
-# Controls when the workflow will run
+# Builds the site and deploys it to Cloudflare Workers.
+# Needs two repository secrets: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 on:
-  # Triggers the workflow on push or pull request events but only for the "master" branch
+  pull_request:
   push:
-    branches: [ "master" ]
+    branches: ["master"]
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
-  # This workflow contains a single job called "build"
   deploy:
-    # The type of runner that the job will run on
-    runs-on: ubuntu-latest
-
-    # Steps represent a sequence of tasks that will be executed as part of the job
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      CF_SEND_TELEMETRY: "false"
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v6
+      - uses: ruby/setup-ruby@v1 # version comes from .ruby-version
         with:
-          # To prevent shallow rejection by dokku.
-          fetch-depth: 0
-      # - uses: ruby/setup-ruby@v1
-      #   with:
-      #     ruby-version: '3.1.2' # Not needed with a .ruby-version file
-      #     bundler-cache: true # runs 'bundle install' and caches installed gems automatically
-      
-      # - name: 'install ruby dependencies'
-      #   run: 'bundle install'
-      # - name: 'build static files'
-      #   run: 'bundle exec middleman build'
-      # - name: Commit changes
-      #   uses: EndBug/add-and-commit@v9
-      #   with:
-      #     # Avoid making unnecessary commits on GitHub
-      #     push: false
-
-      - id: deploy
-        name: Deploy to dokku
-        uses: idoberko2/dokku-deploy-github-action@v1
+          bundler-cache: true
+      - uses: actions/setup-node@v6
         with:
-            ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
-            dokku-host: ${{ secrets.DEPLOY_SERVER_IP }}
-            app-name: 'blog'
-            git-push-flags: '--force'
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: bundle exec middleman build
+        env:
+          # The page footers list commits from the GitHub API. Signing in avoids its low anonymous limit.
+          OCTOKIT_ACCESS_TOKEN: ${{ github.token }}
+      - run: npx cf build
+      - run: npx cf deploy --prebuilt --dry-run
+      - if: github.event_name == 'push'
+        run: npx cf deploy --prebuilt
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

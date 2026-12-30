@@ -17,6 +17,9 @@ page '/notes/*', layout: 'notes'
 
 set :md, { :format => :html5 }
 
+# Keep straight quotes, as on the site before the 2025 gem updates.
+set :markdown, smart_quotes: %w[apos apos quot quot]
+
 config[:root_dir] = File.dirname(__FILE__)
 
 # activate :deploy do |deploy|
